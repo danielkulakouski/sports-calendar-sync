@@ -46,7 +46,7 @@ function searchable(e) {
   return w.join(" | ").toLowerCase();
 }
 
-async function events(sport, keys, mins) {
+async function events(sport, keys, mins, months) {
   const match = text => !keys.length || keys.some(k => text.includes(k));
   if (sport === "boxing") {
     const ics = (await (await get(BOXING)).text()).replace(/\r?\n[ \t]/g,"");
@@ -54,10 +54,15 @@ async function events(sport, keys, mins) {
       .filter(b => match(b.toLowerCase()))
       .flatMap(b => [...b.split(/\r?\n/).slice(0,-1), ...alarms(mins), "END:VEVENT"]);
   }
-  const now = Date.now();
-  const url = `https://site.api.espn.com/apis/site/v2/sports/${sport}/scoreboard?dates=${day(new Date(now))}-${day(new Date(now+90*864e5))}&limit=1000`;
-  const data = await (await get(url)).json();
-  return (data.events||[]).filter(e => match(searchable(e))).flatMap(e => {
+  // ESPN rejects date ranges for team sports, so ask one month at a time
+  const now = new Date();
+  const pages = await Promise.all(Array.from({length:months}, async (_, i) => {
+    const month = day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()+i, 1))).slice(0,6);
+    const url = `https://site.api.espn.com/apis/site/v2/sports/${sport}/scoreboard?dates=${month}&limit=500`;
+    return (await (await get(url)).json()).events || [];
+  }));
+  const found = new Map(pages.flat().filter(e => new Date(e.date) > now - 864e5).map(e => [e.id, e]));
+  return [...found.values()].filter(e => match(searchable(e))).flatMap(e => {
     const start = new Date(e.date);
     return ["BEGIN:VEVENT", `UID:${e.id}@mysports`, `DTSTAMP:${stamp(start)}`, `DTSTART:${stamp(start)}`,
       `DTEND:${stamp(new Date(+start+3*36e5))}`, `SUMMARY:${esc(e.name)}`, ...alarms(mins), "END:VEVENT"];
@@ -96,8 +101,10 @@ export default {
     const mins = (url.searchParams.get("r")||"").split(",").filter(x => /^\d+$/.test(x));
     try {
       const picks = url.searchParams.getAll("p").map(p => p.split("~")).filter(([s]) => Object.hasOwn(SPORTS, s));
+      // Cloudflare's free plan allows 50 outside requests per load
+      const months = Math.max(1, Math.min(4, Math.floor(48 / (picks.length || 1))));
       const lists = await Promise.all(picks.map(([s,k=""]) =>
-        events(s, k.toLowerCase().split(",").map(x => x.trim()).filter(Boolean), mins)
+        events(s, k.toLowerCase().split(",").map(x => x.trim()).filter(Boolean), mins, months)
           .catch(err => warning(s, err))));
       const body = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//mysports//EN","X-WR-CALNAME:My Sports",...lists.flat(),"END:VCALENDAR"].map(fold).join("\r\n") + "\r\n";
       return new Response(body, {headers:{"content-type":"text/calendar; charset=utf-8"}});
