@@ -78,29 +78,51 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 <h3>Remind me</h3><label><input type="checkbox" class="r" value="10080" checked> 1 week before</label><br>
 <label><input type="checkbox" class="r" value="1440"> 1 day before</label><br>
 <label><input type="checkbox" class="r" value="0" checked> At start</label>
-<button id="go">Add to my calendar</button><button id="copy">Copy link (for Google)</button><p id="out"></p>
+<button id="save">Save my picks</button><button id="go">Add to my calendar (once)</button><button id="copy">Copy link (for Google)</button><p id="out"></p>
 <script>
 const S=${JSON.stringify(SPORTS)};
 for(const [k,n] of Object.entries(S)) list.insertAdjacentHTML("beforeend",'<div class="s"><input type="checkbox" class="p" id="'+k+'"> <label for="'+k+'">'+n+'</label><input type="text" placeholder="Only these (team or fighter, comma separated)"></div>');
+const picks=()=>[...document.querySelectorAll(".p:checked")].map(c=>[c.id,c.parentNode.querySelector("[type=text]").value]);
+const rem=()=>[...document.querySelectorAll(".r:checked")].map(c=>c.value).join(",");
+fetch("/api/config").then(r=>r.json()).then(c=>{
+  if(!c.picks)return;
+  c.picks.forEach(([k,v])=>{const e=document.getElementById(k);if(e){e.checked=true;e.parentNode.querySelector("[type=text]").value=v}});
+  document.querySelectorAll(".r").forEach(e=>e.checked=c.r.split(",").includes(e.value));
+}).catch(()=>{});
+save.onclick=async()=>{
+  const r=await fetch("/api/config",{method:"POST",body:JSON.stringify({picks:picks(),r:rem()})});
+  out.textContent=r.ok?"Saved. Your calendar updates on its next refresh.":"Not saved: "+r.status+" "+await r.text();
+};
 function link(){
   const q=new URLSearchParams();
   document.querySelectorAll(".p:checked").forEach(c=>q.append("p",c.id+"~"+c.parentNode.querySelector("[type=text]").value));
   q.set("r",[...document.querySelectorAll(".r:checked")].map(c=>c.value).join(","));
   if(!q.has("p")){out.textContent="Pick at least one sport.";return}
-  return location.origin+"/calendar.ics?"+q;
+  return location.origin+"/calendar.ics";
 }
 go.onclick=()=>{const u=link();if(u)location.href=u.replace(/^https?/,"webcal")};
 copy.onclick=()=>{const u=link();if(u){out.textContent=u;navigator.clipboard.writeText(u)}};
 </script>`;
 
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === "/api/config") {
+      if (!env.SPORTS) return new Response("KV not connected", {status:500});
+      if (req.method === "POST") {
+        await env.SPORTS.put("config", await req.text());
+        return new Response("ok");
+      }
+      return new Response((await env.SPORTS.get("config")) || "{}", {headers:{"content-type":"application/json"}});
+    }
     if (url.pathname !== "/calendar.ics")
       return new Response(PAGE, {headers:{"content-type":"text/html; charset=utf-8"}});
-    const mins = (url.searchParams.get("r")||"").split(",").filter(x => /^\d+$/.test(x));
+    let saved = {};
+    if (!url.searchParams.has("p") && env.SPORTS) saved = JSON.parse((await env.SPORTS.get("config")) || "{}");
+    const mins = (url.searchParams.get("r") ?? saved.r ?? "").split(",").filter(x => /^\d+$/.test(x));
     try {
-      const picks = url.searchParams.getAll("p").map(p => p.split("~")).filter(([s]) => Object.hasOwn(SPORTS, s));
+      const all = url.searchParams.has("p") ? url.searchParams.getAll("p").map(p => p.split("~")) : (saved.picks || []);
+      const picks = all.filter(([s]) => Object.hasOwn(SPORTS, s));
       // Cloudflare's free plan allows 50 outside requests per load
       const months = Math.max(1, Math.min(4, Math.floor(48 / (picks.length || 1))));
       const lists = await Promise.all(picks.map(([s,k=""]) =>

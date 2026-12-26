@@ -1,3 +1,7 @@
 name = "my-sports"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "SPORTS"
+id = "a2deeeb37769410eae123d92a637c210"
