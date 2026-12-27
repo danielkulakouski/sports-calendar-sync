@@ -1,3 +1,4 @@
+import PAGE from "./page.html";
 const SPORTS = {
   "boxing":"Boxing", "mma/ufc":"UFC", "mma/pfl":"PFL",
   "soccer/eng.1":"Premier League", "soccer/uefa.champions":"Champions League", "soccer/usa.1":"MLS",
@@ -47,7 +48,8 @@ function searchable(e) {
 }
 
 async function events(sport, keys, mins, months) {
-  const match = text => !keys.length || keys.some(k => text.includes(k));
+  const hit = (k, text) => { try { return k.startsWith("re:") ? new RegExp(k.slice(3)).test(text) : text.includes(k); } catch { return false; } };
+  const match = text => !keys.length || keys.some(k => hit(k, text));
   if (sport === "boxing") {
     const ics = (await (await get(BOXING)).text()).replace(/\r?\n[ \t]/g,"");
     return (ics.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g)||[])
@@ -69,40 +71,28 @@ async function events(sport, keys, mins, months) {
   });
 }
 
-const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My Sports</title>
-<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:30rem;margin:auto;padding:1rem}
-.s{padding:.5rem 0;border-bottom:1px solid #8884}input[type=text]{width:100%;box-sizing:border-box;font:inherit;margin-top:.3rem;display:none}
-:checked~input[type=text]{display:block}button{font:inherit;width:100%;padding:.8rem;margin-top:1rem}p{word-break:break-all}</style>
-<h1>My Sports</h1><div id="list"></div>
-<h3>Remind me</h3><label><input type="checkbox" class="r" value="10080" checked> 1 week before</label><br>
-<label><input type="checkbox" class="r" value="1440"> 1 day before</label><br>
-<label><input type="checkbox" class="r" value="0" checked> At start</label>
-<button id="save">Save my picks</button><button id="go">Add to my calendar (once)</button><button id="copy">Copy link (for Google)</button><p id="out"></p>
-<script>
-const S=${JSON.stringify(SPORTS)};
-for(const [k,n] of Object.entries(S)) list.insertAdjacentHTML("beforeend",'<div class="s"><input type="checkbox" class="p" id="'+k+'"> <label for="'+k+'">'+n+'</label><input type="text" placeholder="Only these (team or fighter, comma separated)"></div>');
-const picks=()=>[...document.querySelectorAll(".p:checked")].map(c=>[c.id,c.parentNode.querySelector("[type=text]").value]);
-const rem=()=>[...document.querySelectorAll(".r:checked")].map(c=>c.value).join(",");
-fetch("/api/config").then(r=>r.json()).then(c=>{
-  if(!c.picks)return;
-  c.picks.forEach(([k,v])=>{const e=document.getElementById(k);if(e){e.checked=true;e.parentNode.querySelector("[type=text]").value=v}});
-  document.querySelectorAll(".r").forEach(e=>e.checked=c.r.split(",").includes(e.value));
-}).catch(()=>{});
-save.onclick=async()=>{
-  const r=await fetch("/api/config",{method:"POST",body:JSON.stringify({picks:picks(),r:rem()})});
-  out.textContent=r.ok?"Saved. Your calendar updates on its next refresh.":"Not saved: "+r.status+" "+await r.text();
-};
-function link(){
-  const q=new URLSearchParams();
-  document.querySelectorAll(".p:checked").forEach(c=>q.append("p",c.id+"~"+c.parentNode.querySelector("[type=text]").value));
-  q.set("r",[...document.querySelectorAll(".r:checked")].map(c=>c.value).join(","));
-  if(!q.has("p")){out.textContent="Pick at least one sport.";return}
-  return location.origin+"/calendar.ics";
+async function options(sport) {
+  if (sport === "boxing") {
+    const ics = (await (await get(BOXING)).text()).replace(/\r?\n[ \t]/g, "");
+    const names = new Set();
+    for (const m of ics.matchAll(/^SUMMARY:\W*(.+?) VS (.+?)(?: \(\+\d+ more\))?\r?$/gim))
+      for (const n of [m[1], m[2]]) names.add(n.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()));
+    return [...names].sort();
+  }
+  if (sport.startsWith("mma/")) {
+    const now = new Date(), names = new Set();
+    for (let i = 0; i < 2; i++) {
+      const month = day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1))).slice(0, 6);
+      const j = await (await get(`https://site.api.espn.com/apis/site/v2/sports/${sport}/scoreboard?dates=${month}&limit=500`)).json();
+      for (const e of j.events || []) for (const c of e.competitions || [])
+        for (const p of c.competitors || []) if (p.athlete?.displayName) names.add(p.athlete.displayName);
+    }
+    return [...names].sort();
+  }
+  if (!/^(soccer|hockey|basketball|football|baseball)\//.test(sport)) return [];
+  const j = await (await get(`https://site.api.espn.com/apis/site/v2/sports/${sport}/teams?limit=500`)).json();
+  return (j.sports?.[0]?.leagues?.[0]?.teams || []).map(t => t.team.displayName).sort();
 }
-go.onclick=()=>{const u=link();if(u)location.href=u.replace(/^https?/,"webcal")};
-copy.onclick=()=>{const u=link();if(u){out.textContent=u;navigator.clipboard.writeText(u)}};
-</script>`;
 
 export default {
   async fetch(req, env) {
@@ -114,6 +104,11 @@ export default {
         return new Response("ok");
       }
       return new Response((await env.SPORTS.get("config")) || "{}", {headers:{"content-type":"application/json"}});
+    }
+    if (url.pathname === "/api/options") {
+      const sport = url.searchParams.get("sport") || "";
+      if (!Object.hasOwn(SPORTS, sport)) return new Response("[]", {status:400});
+      try { return Response.json(await options(sport)); } catch (err) { return new Response("[]", {status:502}); }
     }
     if (url.pathname !== "/calendar.ics")
       return new Response(PAGE, {headers:{"content-type":"text/html; charset=utf-8"}});
