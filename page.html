@@ -22,9 +22,12 @@ h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mu)
 dialog{width:min(30rem,100%);max-height:85vh;border:0;border-radius:16px;padding:1rem;background:var(--card);color:var(--fg)}dialog::backdrop{background:#0008}
 dialog input{width:100%;font:inherit;padding:.6rem;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);margin:.6rem 0}
 #opts{max-height:50vh;overflow:auto;display:flex;flex-wrap:wrap;gap:.4rem}
+.nb{display:flex;gap:.5rem;margin-top:.5rem}.nb input{flex:1;min-width:0;font:inherit;padding:.7rem;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}.nb .btn{flex:none;padding:.7rem 1.2rem}
 @media(max-width:600px){dialog{margin:auto 0 0;border-radius:16px 16px 0 0}}
 </style>
 <main><h1>Sports Calendar Sync</h1><p class="sub">Pick the sports, teams and fighters you follow. Matching events are added to your calendar with reminders, and new ones appear automatically. Your picks are saved on this site, so come back any time to change them.</p>
+<h2>Your name</h2><div class="nb"><input id="u" placeholder="e.g. daniel-canucks-7392" autocomplete="off" autocapitalize="none"><button class="btn" id="load">Load</button></div>
+<p class="hint">Your picks are saved under this name, and your calendar link uses it. There's no password, so anyone with the name can change your picks: make it hard to guess.</p>
 <div id="list"></div>
 <h2>Remind me</h2><div class="chips" id="rem"></div></main>
 <div class="bar"><p id="out"></p><div><button class="btn p" id="save">Save</button><button class="btn" id="go">Subscribe</button><button class="btn" id="copy">Copy link</button></div></div>
@@ -75,13 +78,25 @@ function fill(){
 }
 q.oninput=fill;done.onclick=()=>{dlg.close();draw()};dlg.onclose=draw;
 RM.forEach(([l,v])=>{const b=el("button","chip"+(rem.has(v)?" sel":""),l);b.onclick=()=>{rem.has(v)?rem.delete(v):rem.add(v);b.classList.toggle("sel")};$("rem").append(b)});
-fetch("/api/config").then(r=>r.json()).then(c=>{
-  if(c.picks){c.picks.forEach(([s,k])=>sel[s]=k?k.split(","):[]);rem=new Set(c.r?c.r.split(","):[]);
-    document.querySelectorAll("#rem .chip").forEach((b,i)=>b.classList.toggle("sel",rem.has(RM[i][1])))}
-  draw()}).catch(draw);
+const nm=()=>u.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g,"");
+const ok=()=>nm().length>=3||(out.textContent="Enter a name (3+ letters or numbers) first.",false);
+const link=()=>location.origin+"/calendar.ics?u="+nm();
+async function loadCfg(){
+  if(!ok())return;
+  try{const c=await(await fetch("/api/config?u="+nm())).json();
+    sel={};rem=new Set(["10080","0"]);
+    if(c.picks){c.picks.forEach(([s,k])=>sel[s]=k?k.split(","):[]);rem=new Set(c.r?c.r.split(","):[])}
+    document.querySelectorAll("#rem .chip").forEach((b,i)=>b.classList.toggle("sel",rem.has(RM[i][1])));
+    out.textContent=c.picks?"Loaded "+nm()+".":"New name. Pick your sports, then Save.";
+    try{localStorage.u=nm()}catch(e){}history.replaceState(null,"","?u="+nm())}
+  catch(e){out.textContent="Could not load."}
+  draw()}
+$("load").onclick=loadCfg;u.value=new URLSearchParams(location.search).get("u")||(()=>{try{return localStorage.u}catch(e){}})()||"";
+u.value?loadCfg():draw();
 save.onclick=async()=>{
-  const r=await fetch("/api/config",{method:"POST",body:JSON.stringify({picks:picks(),r:[...rem].join(",")})});
+  if(!ok())return;
+  const r=await fetch("/api/config?u="+nm(),{method:"POST",body:JSON.stringify({picks:picks(),r:[...rem].join(",")})});
   out.textContent=r.ok?"Saved. Your calendar updates on its next refresh.":"Not saved: "+r.status+" "+await r.text()};
-go.onclick=()=>location.href=(location.origin+"/calendar.ics").replace(/^https?/,"webcal");
-copy.onclick=()=>{const u=location.origin+"/calendar.ics";out.textContent=u;navigator.clipboard.writeText(u)};
+go.onclick=()=>{if(ok())location.href=link().replace(/^https?/,"webcal")};
+copy.onclick=()=>{if(ok()){out.textContent=link();navigator.clipboard.writeText(link())}};
 </script></html>

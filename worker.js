@@ -94,16 +94,23 @@ async function options(sport) {
   return (j.sports?.[0]?.leagues?.[0]?.teams || []).map(t => t.team.displayName).sort();
 }
 
+// no "u" means the original shared config; a name gets its own saved picks
+const keyOf = u => { u = (u || "").toLowerCase(); return !u ? "config" : /^[a-z0-9_-]{3,40}$/.test(u) ? "u:" + u : null; };
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/api/config") {
       if (!env.SPORTS) return new Response("KV not connected", {status:500});
+      const key = keyOf(url.searchParams.get("u"));
+      if (!key) return new Response("Name must be 3-40 letters, numbers, - or _", {status:400});
       if (req.method === "POST") {
-        await env.SPORTS.put("config", await req.text());
+        const body = await req.text();
+        if (body.length > 20000) return new Response("too big", {status:413});
+        await env.SPORTS.put(key, body);
         return new Response("ok");
       }
-      return new Response((await env.SPORTS.get("config")) || "{}", {headers:{"content-type":"application/json"}});
+      return new Response((await env.SPORTS.get(key)) || "{}", {headers:{"content-type":"application/json"}});
     }
     if (url.pathname === "/api/options") {
       const sport = url.searchParams.get("sport") || "";
@@ -113,7 +120,8 @@ export default {
     if (url.pathname !== "/calendar.ics")
       return new Response(PAGE, {headers:{"content-type":"text/html; charset=utf-8"}});
     let saved = {};
-    if (!url.searchParams.has("p") && env.SPORTS) saved = JSON.parse((await env.SPORTS.get("config")) || "{}");
+    const key = keyOf(url.searchParams.get("u"));
+    if (!url.searchParams.has("p") && env.SPORTS && key) saved = JSON.parse((await env.SPORTS.get(key)) || "{}");
     const mins = (url.searchParams.get("r") ?? saved.r ?? "").split(",").filter(x => /^\d+$/.test(x));
     try {
       const all = url.searchParams.has("p") ? url.searchParams.getAll("p").map(p => p.split("~")) : (saved.picks || []);
