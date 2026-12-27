@@ -25,11 +25,10 @@ dialog input{width:100%;font:inherit;padding:.6rem;border-radius:8px;border:1px 
 .nb{display:flex;gap:.5rem;margin-top:.5rem}.nb input{flex:1;min-width:0;font:inherit;padding:.7rem;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}.nb .btn{flex:none;padding:.7rem 1.2rem}
 @media(max-width:600px){dialog{margin:auto 0 0;border-radius:16px 16px 0 0}}
 </style>
-<main><h1>Sports Calendar Sync</h1><p class="sub">Pick the sports, teams and fighters you follow. Matching events are added to your calendar with reminders, and new ones appear automatically. Your picks are saved on this site, so come back any time to change them.</p>
+<main><h1>Sports Calendar Sync</h1><p class="sub">Pick the sports, teams and fighters you follow. Matching events are added to your calendar, and new ones appear automatically. Your picks are saved on this site, so come back any time to change them.</p>
 <h2>Your name</h2><div class="nb"><input id="u" placeholder="e.g. daniel-canucks-7392" autocomplete="off" autocapitalize="none"><button class="btn" id="load">Load</button></div>
 <p class="hint">Your picks are saved under this name, and your calendar link uses it. There's no password, so anyone with the name can change your picks: make it hard to guess.</p>
-<div id="list"></div>
-<h2>Remind me</h2><div class="chips" id="rem"></div></main>
+<div id="list"></div></main>
 <div class="bar"><p id="out"></p><div><button class="btn p" id="save">Save</button><button class="btn" id="go">Subscribe</button><button class="btn" id="copy">Copy link</button></div></div>
 <dialog id="dlg"><div class="row"><b id="dt"></b><button class="chip" id="done">Done</button></div><input id="q" placeholder="Search" autocomplete="off"><div id="opts"></div></dialog>
 <script>
@@ -43,8 +42,7 @@ const W=[["Heavyweight","heavyweight"],["Cruiserweight","cruiserweight"],["Light
 const slam="re:australian open|french open|roland garros|wimbledon|us open";
 const PRE={boxing:W,"mma/ufc":[["Numbered events (title cards)","re:\\bufc \\d"],["Fight Nights","fight night"]],"mma/pfl":[],
 "hockey/nhl":[["Stanley Cup playoffs","stanley cup"]],"golf/pga":[["Majors","re:masters|pga championship|u\\.s\\. open|the open championship"]],"golf/lpga":[],"tennis/atp":[["Grand Slams",slam]],"tennis/wta":[["Grand Slams",slam]]};
-const RM=[["1 week before","10080"],["3 days before","4320"],["1 day before","1440"],["1 hour before","60"],["At start","0"]];
-let sel={},rem=new Set(["10080","0"]),cache={},cur;
+let sel={},cache={},cur;
 const $=id=>document.getElementById(id),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e};
 const known=s=>[...(PRE[s]||[]),...(cache[s]||[])];
 const label=(s,t)=>(known(s).find(o=>o[1]===t)||[t.replace(/^re:/,"")])[0];
@@ -77,16 +75,14 @@ function fill(){
     b.onclick=()=>{sel[cur]=on?sel[cur].filter(x=>x!==k):[...sel[cur],k];fill()};opts.append(b)});
 }
 q.oninput=fill;done.onclick=()=>{dlg.close();draw()};dlg.onclose=draw;
-RM.forEach(([l,v])=>{const b=el("button","chip"+(rem.has(v)?" sel":""),l);b.onclick=()=>{rem.has(v)?rem.delete(v):rem.add(v);b.classList.toggle("sel")};$("rem").append(b)});
 const nm=()=>u.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g,"");
 const ok=()=>nm().length>=3||(out.textContent="Enter a name (3+ letters or numbers) first.",false);
 const link=()=>location.origin+"/calendar.ics?u="+nm();
 async function loadCfg(){
   if(!ok())return;
   try{const c=await(await fetch("/api/config?u="+nm())).json();
-    sel={};rem=new Set(["10080","0"]);
-    if(c.picks){c.picks.forEach(([s,k])=>sel[s]=k?k.split(","):[]);rem=new Set(c.r?c.r.split(","):[])}
-    document.querySelectorAll("#rem .chip").forEach((b,i)=>b.classList.toggle("sel",rem.has(RM[i][1])));
+    sel={};
+    if(c.picks){c.picks.forEach(([s,k])=>sel[s]=k?k.split(","):[])}
     out.textContent=c.picks?"Loaded "+nm()+".":"New name. Pick your sports, then Save.";
     try{localStorage.u=nm()}catch(e){}history.replaceState(null,"","?u="+nm())}
   catch(e){out.textContent="Could not load."}
@@ -95,7 +91,7 @@ $("load").onclick=loadCfg;u.value=new URLSearchParams(location.search).get("u")|
 u.value?loadCfg():draw();
 save.onclick=async()=>{
   if(!ok())return;
-  const r=await fetch("/api/config?u="+nm(),{method:"POST",body:JSON.stringify({picks:picks(),r:[...rem].join(",")})});
+  const r=await fetch("/api/config?u="+nm(),{method:"POST",body:JSON.stringify({picks:picks()})});
   out.textContent=r.ok?"Saved. Your calendar updates on its next refresh.":"Not saved: "+r.status+" "+await r.text()};
 go.onclick=()=>{if(ok())location.href=link().replace(/^https?/,"webcal")};
 copy.onclick=()=>{if(ok()){out.textContent=link();navigator.clipboard.writeText(link())}};
