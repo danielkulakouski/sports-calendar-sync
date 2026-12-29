@@ -1,8 +1,8 @@
 # Sports Calendar Sync
 
-Subscribe to the sports you follow as a self-updating calendar feed. Pick leagues, teams, fighters or weight classes on a small web page, subscribe once in Apple or Google Calendar, and new fixtures and schedule changes show up on their own.
+Subscribe to the sports you follow as a self-updating calendar feed. Pick leagues, teams, fighters or weight classes on a small web app, subscribe once in Apple or Google Calendar, and new fixtures and schedule changes show up on their own.
 
-Built on Cloudflare Workers and KV. It runs on the free plans and needs no database or server of your own.
+Built with React, TypeScript and Tailwind CSS, served by a Cloudflare Worker with Workers KV. It runs on the free plans and needs no database or server of your own.
 
 ## Features
 
@@ -12,10 +12,19 @@ Built on Cloudflare Workers and KV. It runs on the free plans and needs no datab
 - Responsive, dark-mode-aware UI that works on phones and desktops.
 - Graceful failure: if one source is down, the rest of the calendar still loads and a "Could not load ..." entry shows what failed.
 
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| UI | React 19, TypeScript, Tailwind CSS v4 |
+| Build and dev | Vite with the Cloudflare Vite plugin (one dev server runs both the UI and the Worker) |
+| Backend | Cloudflare Worker (TypeScript), Workers KV for saved profiles |
+| Tests | Vitest |
+
 ## How it works
 
 ```
-Browser (page.html) --save/load--> /api/config?u=name  --> Workers KV
+Browser (React app) --save/load--> /api/config?u=name  --> Workers KV
                     --pickers----> /api/options?sport= --> ESPN / boxing feed
 
 Calendar app --subscribe--> /calendar.ics?u=name
@@ -31,20 +40,28 @@ Filters are substrings matched case-insensitively against an event's name, notes
 
 | Path | Purpose |
 | --- | --- |
-| `src/index.js` | Worker entry: routing, KV access, fetching schedules |
-| `src/lib.js` | Pure helpers (iCalendar formatting, filter matching, validation), unit tested |
-| `page.html` | The single-file UI, served by the Worker |
-| `test/lib.test.js` | Unit tests (`npm test`, Node 20+) |
+| `src/` | React app: `App.tsx`, `components/`, `api.ts` (calls the Worker), `presets.ts` (quick picks) |
+| `src/shared/sports.ts` | List of supported sports, shared by the UI and the Worker |
+| `worker/index.ts` | Worker entry: routing, KV access, fetching schedules |
+| `worker/lib.ts` | Pure helpers (iCalendar formatting, filter matching, validation) |
+| `worker/lib.test.ts` | Unit tests |
 | `wrangler.toml` | Worker configuration and KV binding |
+
+## Develop
+
+```sh
+npm install
+npm run dev        # UI and Worker together, with a local KV
+npm test           # unit tests
+npm run typecheck
+```
 
 ## Deploy your own
 
 1. Create a free Cloudflare account and a KV namespace (Storage & Databases > KV).
 2. Put the namespace ID in `wrangler.toml` under `[[kv_namespaces]]`, and pick your own `name`.
-3. Deploy with `npx wrangler deploy`, or connect this repo under Workers & Pages for automatic deploys.
+3. Run `npm run deploy`, or connect this repo under Workers & Pages with build command `npm run build` and deploy command `npx wrangler deploy`.
 4. Open your `*.workers.dev` address, choose a name, pick sports and tap Save, then Subscribe.
-
-Local development: `npx wrangler dev`.
 
 ## Limitations
 

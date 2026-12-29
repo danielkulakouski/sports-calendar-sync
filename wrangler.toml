@@ -1,5 +1,5 @@
 name = "sportscalsync"
-main = "src/index.js"
+main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 
 # KV namespace that stores saved profiles (create one and paste its ID here)
