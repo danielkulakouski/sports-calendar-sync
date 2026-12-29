@@ -1,7 +1,8 @@
 name = "sportscalsync"
-main = "worker.js"
+main = "src/index.js"
 compatibility_date = "2026-12-01"
 
+# KV namespace that stores saved profiles (create one and paste its ID here)
 [[kv_namespaces]]
 binding = "SPORTS"
 id = "a2deeeb37769410eae123d92a637c210"

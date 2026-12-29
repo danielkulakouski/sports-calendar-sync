@@ -1,0 +1,12 @@
+{
+  "name": "sports-calendar-sync",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Subscribe to the sports you follow as a self-updating calendar feed.",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
