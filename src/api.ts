@@ -1,16 +1,18 @@
 export type Picks = Record<string, string[]>;
+export type Profile = { email: string; picks: Picks; token: string };
 
-type Saved = { picks?: [string, string][] };
+type Wire = { email: string; picks: [string, string][]; token: string };
 
-export async function loadPicks(name: string): Promise<Picks | null> {
-  const saved: Saved = await (await fetch(`/api/config?u=${encodeURIComponent(name)}`)).json();
-  if (!saved.picks) return null;
-  return Object.fromEntries(saved.picks.map(([sport, keys]) => [sport, keys ? keys.split(",") : []]));
+export async function loadProfile(): Promise<Profile> {
+  const res = await fetch("/api/profile");
+  if (!res.ok) throw new Error(String(res.status));
+  const { email, picks, token } = (await res.json()) as Wire;
+  return { email, token, picks: Object.fromEntries(picks.map(([sport, keys]) => [sport, keys ? keys.split(",") : []])) };
 }
 
-export async function savePicks(name: string, picks: Picks): Promise<string | null> {
+export async function savePicks(picks: Picks): Promise<string | null> {
   const body = JSON.stringify({ picks: Object.entries(picks).map(([sport, keys]) => [sport, keys.join(",")]) });
-  const res = await fetch(`/api/config?u=${encodeURIComponent(name)}`, { method: "POST", body });
+  const res = await fetch("/api/profile", { method: "PUT", body });
   return res.ok ? null : `${res.status} ${await res.text()}`;
 }
 
@@ -22,5 +24,3 @@ export async function loadOptions(sport: string): Promise<string[]> {
     return [];
   }
 }
-
-export const normalizeName = (raw: string) => raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");

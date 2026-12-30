@@ -1,40 +1,30 @@
 import { useEffect, useState } from "react";
 import { GROUPS } from "./shared/sports";
 import { PRESETS, type Option } from "./presets";
-import { loadOptions, loadPicks, normalizeName, savePicks, type Picks } from "./api";
+import { loadOptions, loadProfile, savePicks, type Picks } from "./api";
 import { SportCard } from "./components/SportCard";
 import { PickerDialog } from "./components/PickerDialog";
 
 const button = "flex-1 rounded-xl border border-blue-600 px-4 py-3 font-semibold text-blue-600 dark:border-blue-400 dark:text-blue-400";
 
 export default function App() {
-  const [name, setName] = useState(() => new URLSearchParams(location.search).get("u") ?? localStorage.getItem("u") ?? "");
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState("");
   const [picks, setPicks] = useState<Picks>({});
   const [status, setStatus] = useState("");
   const [narrow, setNarrow] = useState<{ id: string; title: string } | null>(null);
   const [fetched, setFetched] = useState<Record<string, Option[]>>({});
 
-  const clean = normalizeName(name);
-  const valid = () => clean.length >= 3 || (setStatus("Enter a name (3+ letters or numbers) first."), false);
-  const link = `${location.origin}/calendar.ics?u=${clean}`;
+  const link = `${location.origin}/calendar.ics?t=${token}`;
 
-  async function load() {
-    if (!valid()) return;
-    try {
-      const saved = await loadPicks(clean);
-      setPicks(saved ?? {});
-      setStatus(saved ? `Loaded ${clean}.` : "New name. Pick your sports, then Save.");
-      localStorage.setItem("u", clean);
-      history.replaceState(null, "", `?u=${clean}`);
-    } catch {
-      setStatus("Could not load.");
-    }
-  }
-  useEffect(() => { if (clean.length >= 3) void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    loadProfile()
+      .then(p => { setEmail(p.email); setToken(p.token); setPicks(p.picks); })
+      .catch(() => setStatus("Could not load your profile. Reload the page to sign in again."));
+  }, []);
 
   async function save() {
-    if (!valid()) return;
-    const error = await savePicks(clean, picks);
+    const error = await savePicks(picks);
     setStatus(error ? `Not saved: ${error}` : "Saved. Your calendar updates on its next refresh.");
   }
 
@@ -57,19 +47,11 @@ export default function App() {
         <h1 className="mt-2 text-3xl font-bold">Sports Calendar Sync</h1>
         <p className="mb-4 mt-1 text-zinc-500">
           Pick the sports, teams and fighters you follow. Matching events are added to your calendar, and new ones appear
-          automatically. Your picks are saved on this site, so come back any time to change them.
+          automatically. Your picks are saved to your account, so come back any time to change them.
         </p>
 
-        <h2 className="mt-6 text-xs font-semibold uppercase tracking-wider text-zinc-500">Your name</h2>
-        <div className="mt-2 flex gap-2">
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. daniel-canucks-7392"
-            autoComplete="off" autoCapitalize="none"
-            className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900" />
-          <button onClick={load} className={`${button} flex-none`}>Load</button>
-        </div>
         <p className="mt-2 text-sm text-zinc-500">
-          Your picks are saved under this name, and your calendar link uses it. There's no password, so anyone with the name
-          can change your picks: make it hard to guess.
+          {email ? <>Signed in as <b>{email}</b>. <a className="underline" href="/cdn-cgi/access/logout">Sign out</a></> : "Loading your profile…"}
         </p>
 
         {GROUPS.map(([group, sports]) => (
@@ -92,8 +74,8 @@ export default function App() {
           <p className="mb-2 min-h-5 break-all text-sm text-zinc-500">{status}</p>
           <div className="flex gap-2">
             <button onClick={save} className={`${button} !bg-blue-600 !text-white dark:!bg-blue-500`}>Save</button>
-            <button onClick={() => valid() && (location.href = link.replace(/^https?/, "webcal"))} className={button}>Subscribe</button>
-            <button onClick={() => valid() && (setStatus(link), void navigator.clipboard.writeText(link))} className={button}>Copy link</button>
+            <button disabled={!token} onClick={() => (location.href = link.replace(/^https?/, "webcal"))} className={button}>Subscribe</button>
+            <button disabled={!token} onClick={() => { setStatus(link); void navigator.clipboard.writeText(link); }} className={button}>Copy link</button>
           </div>
         </div>
       </footer>

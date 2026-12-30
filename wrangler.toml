@@ -6,3 +6,8 @@ compatibility_date = "2026-12-01"
 [[kv_namespaces]]
 binding = "SPORTS"
 id = "a2deeeb37769410eae123d92a637c210"
+
+# Cloudflare Access protects the site; the Worker verifies its token (set these to your own Access team and application)
+[vars]
+ACCESS_TEAM_DOMAIN = "cloud-concert-team.cloudflareaccess.com"
+ACCESS_AUD = "1178417e8cc79b1bfb5f19094ca49862a21d2f44837edbc47372a0b4220c5ec9"

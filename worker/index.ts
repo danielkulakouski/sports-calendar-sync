@@ -1,14 +1,19 @@
 import { SPORTS } from "../src/shared/sports";
 import { type EspnEvent, day, alarms, matcher, searchable, eventLines, warningLines, calendar, boxingNames, profileKey } from "./lib";
+import { type Jwk, newToken, sha256Hex, verifyAccessJwt } from "./auth";
 
 const BOXING_FEED = "https://raw.githubusercontent.com/mhmdmstf/boxing-schedule/refs/heads/main/boxing_schedule.ics";
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 const MAX_BODY = 20000;
+const TOKEN = /^[a-f0-9]{32}$/;
 const SUBREQUEST_BUDGET = 48; // Workers free plan allows 50 outbound requests per invocation
 
 type TeamsResponse = { sports?: { leagues?: { teams?: { team: { displayName: string } }[] }[] }[] };
-type Saved = { r?: string; picks?: [string, string?][] };
-type Env = { SPORTS: KVNamespace };
+type Picks = [string, string][];
+type Profile = { picks: Picks; token: string };
+/** A stored profile. Legacy name-based profiles may carry reminders (`r`) or point at a user profile (`alias`). */
+type Saved = { r?: string; picks?: [string, string?][]; alias?: string };
+type Env = { SPORTS: KVNamespace; ACCESS_TEAM_DOMAIN: string; ACCESS_AUD: string; DEV_EMAIL?: string };
 
 async function get(url: string) {
   const r = await fetch(url, { cf: { cacheTtl: 3600, cacheEverything: true } });
@@ -52,26 +57,60 @@ async function options(sport: string): Promise<string[]> {
   return (j.sports?.[0]?.leagues?.[0]?.teams || []).map(t => t.team.displayName).sort();
 }
 
-async function handleConfig(req: Request, url: URL, env: Env) {
-  if (!env.SPORTS) return new Response("KV not connected", { status: 500 });
-  const key = profileKey(url.searchParams.get("u"));
-  if (!key) return new Response("Name must be 3-40 letters, numbers, - or _", { status: 400 });
-  if (req.method === "POST") {
+/** The signed-in user's email, from the Cloudflare Access token (or DEV_EMAIL when running on localhost). */
+async function identify(req: Request, env: Env): Promise<string | null> {
+  if (env.DEV_EMAIL && new URL(req.url).hostname === "localhost") return env.DEV_EMAIL.toLowerCase();
+  const jwt = req.headers.get("cf-access-jwt-assertion");
+  if (!jwt) return null;
+  const { keys } = (await (await get(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`)).json()) as { keys: Jwk[] };
+  return verifyAccessJwt(jwt, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD }, keys);
+}
+
+/** One profile per user, keyed by a hash of their email; a random token identifies their private calendar link. */
+async function loadProfile(env: Env, email: string) {
+  const key = "user:" + (await sha256Hex(email));
+  const stored = await env.SPORTS.get(key);
+  if (stored) return { key, profile: JSON.parse(stored) as Profile };
+  const profile: Profile = { picks: [], token: newToken() };
+  await env.SPORTS.put(key, JSON.stringify(profile));
+  await env.SPORTS.put("token:" + profile.token, key);
+  return { key, profile };
+}
+
+const cleanPicks = (raw: unknown): Picks =>
+  Array.isArray(raw)
+    ? raw.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && Object.hasOwn(SPORTS, p[0]))
+    : [];
+
+async function handleProfile(req: Request, env: Env) {
+  const email = await identify(req, env);
+  if (!email) return new Response("Sign in required", { status: 401 });
+  const { key, profile } = await loadProfile(env, email);
+  if (req.method === "PUT") {
     const body = await req.text();
     if (body.length > MAX_BODY) return new Response("too big", { status: 413 });
-    await env.SPORTS.put(key, body);
-    return new Response("ok");
+    let parsed: { picks?: unknown };
+    try { parsed = JSON.parse(body); } catch { return new Response("bad json", { status: 400 }); }
+    profile.picks = cleanPicks(parsed.picks);
+    await env.SPORTS.put(key, JSON.stringify(profile));
   }
-  return new Response((await env.SPORTS.get(key)) || "{}", { headers: { "content-type": "application/json" } });
+  return Response.json({ email, picks: profile.picks, token: profile.token });
+}
+
+/** Calendar links use a secret token; older name-based links (?u=name) keep working. */
+async function savedFor(url: URL, env: Env): Promise<Saved> {
+  const token = url.searchParams.get("t");
+  const key = token ? (TOKEN.test(token) ? await env.SPORTS.get("token:" + token) : null) : profileKey(url.searchParams.get("u"));
+  if (!key) return {};
+  let saved: Saved = JSON.parse((await env.SPORTS.get(key)) || "{}");
+  if (saved.alias) saved = JSON.parse((await env.SPORTS.get(saved.alias)) || "{}");
+  return saved;
 }
 
 async function handleCalendar(url: URL, env: Env) {
-  const params = url.searchParams;
-  const key = profileKey(params.get("u"));
-  const saved: Saved = !params.has("p") && env.SPORTS && key ? JSON.parse((await env.SPORTS.get(key)) || "{}") : {};
-  const mins = (params.get("r") ?? saved.r ?? "").split(",").filter(x => /^\d+$/.test(x));
-  const requested = params.has("p") ? params.getAll("p").map(p => p.split("~")) : saved.picks || [];
-  const picks = requested.filter(([s]) => Object.hasOwn(SPORTS, s));
+  const saved = await savedFor(url, env);
+  const mins = (saved.r ?? "").split(",").filter(x => /^\d+$/.test(x));
+  const picks = (saved.picks ?? []).filter(([s]) => Object.hasOwn(SPORTS, s));
   const months = Math.max(1, Math.min(4, Math.floor(SUBREQUEST_BUDGET / (picks.length || 1))));
   const lists = await Promise.all(picks.map(([sport, keys = ""]) =>
     events(sport, keys.split(",").map(k => k.trim()).filter(Boolean), mins, months)
@@ -83,8 +122,9 @@ export default {
   async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
     try {
-      if (url.pathname === "/api/config") return await handleConfig(req, url, env);
+      if (url.pathname === "/api/profile") return await handleProfile(req, env);
       if (url.pathname === "/api/options") {
+        if (!(await identify(req, env))) return new Response("Sign in required", { status: 401 });
         const sport = url.searchParams.get("sport") || "";
         if (!Object.hasOwn(SPORTS, sport)) return Response.json([], { status: 400 });
         return Response.json(await options(sport));
