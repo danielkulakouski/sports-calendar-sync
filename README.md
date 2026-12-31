@@ -1,5 +1,9 @@
 # Sports Calendar Sync
 
+[![Sports Calendar Sync walkthrough with sample fixtures](docs/demo.gif)](https://raw.githubusercontent.com/danielkulakouski/sports-calendar-sync/main/docs/demo.mp4)
+
+[Watch the 50-second demo with sound](https://raw.githubusercontent.com/danielkulakouski/sports-calendar-sync/main/docs/demo.mp4) · The web app uses a sample profile. FullCalendar displays sample fixtures from the feed generator. The subscription and reminder screens are illustrative.
+
 Subscribe to the sports you follow as a self-updating calendar feed. Sign in, pick leagues, teams, fighters or weight classes, subscribe once in Apple or Google Calendar, and new fixtures and schedule changes show up on their own.
 
 Built with React, TypeScript and Tailwind CSS, served by a Cloudflare Worker with Workers KV and protected by Cloudflare Access. It runs on the free plans and needs no database or server of your own.
